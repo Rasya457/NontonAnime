@@ -41,7 +41,10 @@ interface ApiService {
     suspend fun searchHianime(@Query("q") q: String): List<HiAnimeSearchResult>
 
     @GET("api/hianime/anime/{slug}/episodes")
-    suspend fun getEpisodes(@Path("slug") slug: String): List<Episode>
+    suspend fun getEpisodes(
+        @Path("slug") slug: String,
+        @Query("base") base: String? = null,
+    ): List<Episode>
 
     // Resolve AniList ID -> HiAnime slug (perbaikan bug #9, backend).
     // Pakai ini, jangan search judul + firstOrNull.
@@ -52,7 +55,10 @@ interface ApiService {
     suspend fun getEpisodesByAnilist(@Path("anilistId") anilistId: Int): EpisodesByAnilist
 
     @GET("api/hianime/episode/servers")
-    suspend fun getServers(@Query("animeEpisodeId") episodeId: String): List<ServerOption>
+    suspend fun getServers(
+        @Query("animeEpisodeId") episodeId: String,
+        @Query("base") base: String? = null,
+    ): List<ServerOption>
 
     @GET("api/hianime/episode/sources")
     suspend fun getSources(
@@ -60,6 +66,7 @@ interface ApiService {
         @Query("server") server: String = "hd-1",
         @Query("category") category: String = "sub",
         @Query("serverId") serverId: String? = null,
+        @Query("base") base: String? = null,
     ): StreamSource
 
     // --- Sokuja fallback (WebView) ---

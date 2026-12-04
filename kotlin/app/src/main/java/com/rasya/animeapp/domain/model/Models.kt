@@ -92,6 +92,9 @@ data class ResolveResult(
     @SerializedName("anilistId") val anilistId: Int = 0,
     val slug: String = "",
     val title: String? = null,
+    // Base HiAnime tempat slug ini ditemukan — ID anime/episode itu
+    // per-base, jadi episode/server/sources harus pakai base yang sama.
+    val base: String? = null,
     val confidence: Float = 0f,
     val method: String? = null, // "override" | "auto-match"
 )
@@ -100,6 +103,7 @@ data class EpisodesByAnilist(
     @SerializedName("anilistId") val anilistId: Int = 0,
     val slug: String = "",
     val title: String? = null,
+    val base: String? = null,
     val confidence: Float = 0f,
     val method: String? = null,
     val episodes: List<Episode> = emptyList(),

@@ -26,12 +26,14 @@ const hianime = require('./hianime');
 const cache = require('./cache');
 
 // --- 1. Overrides manual ---
-// Hanya isi yang SUDAH diverifikasi langsung, jangan tebak.
-// 16498 = Attack on Titan, slug HiAnime "attack-on-titan-173",
-// diverifikasi 2026-12-04: hianimex.com.in/watch/attack-on-titan-bgaoa-173?ep=1259,
-// ep 1 "To You Two Thousand Years Later", 25:56.
+// Hanya isi yang SUDAH diverifikasi langsung, jangan tebak — dan WAJIB
+// sertakan `base`, karena ID anime itu PER-BASE (id 240 = "Primal Season 3"
+// di hianimex, tapi "Attack on Titan" di hianime.fm — dicek 2026-12-04).
+// Override lama 16498 -> attack-on-titan-173 DIHAPUS 2026-12-04: slug itu
+// dari HiAnime asli yang sudah mati Maret 2026; auto-match sekarang
+// menemukan slug clone yang hidup (mis. attack-on-titan-240 di hianime.fm).
 const OVERRIDES = {
-  16498: { slug: 'attack-on-titan-173', title: 'Attack on Titan' },
+  // Contoh: 16498: { slug: 'attack-on-titan-240', title: 'Attack on Titan', base: 'https://hianime.fm' },
 };
 
 const MIN_SCORE = 0.6; // ambang auto-match; di bawah ini = tidak cocok
@@ -85,6 +87,7 @@ async function resolve(anilistId) {
       anilistId: id,
       slug: OVERRIDES[id].slug,
       title: OVERRIDES[id].title,
+      base: OVERRIDES[id].base || null,
       confidence: 1,
       method: 'override',
     };
@@ -139,6 +142,7 @@ async function resolve(anilistId) {
     anilistId: id,
     slug: best.slug,
     title: best.title,
+    base: best.base || null,
     confidence: Number(best.confidence.toFixed(2)),
     method: 'auto-match',
     anilistTitles: variants,

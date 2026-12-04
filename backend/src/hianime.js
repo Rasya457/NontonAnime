@@ -52,23 +52,37 @@ function client(base) {
   });
 }
 
-// Coba tiap base sampai ada yang berhasil. Kembalikan { base, data } atau throw
-// error terakhir dengan daftar base yang sudah dicoba.
-// Hard timeout 12 detik per base (Promise.race): timeout axios saja tidak
-// cukup — DNS / koneksi yang menggantung di VM/datacenter tertentu bisa
-// membuat request diam lebih lama dari timeout axios.
-async function tryBases(fn) {
+// Satu percobaan ke satu base. Dipakai tryBases (coba semua) dan
+// jalur baseOverride (lihat bawah): ID anime/episode itu PER-BASE —
+// id 240 = "Primal Season 3" di hianimex tapi "Attack on Titan" di
+// hianime.fm. Jadi slug/episodeId HARUS selalu dipakai di base yang
+// sama dengan base tempat slug itu ditemukan. Mencoba semua base
+// dengan id dari base lain bisa mengembalikan anime yang salah.
+async function tryOneBase(base, fn) {
+  return Promise.race([
+    fn(client(base), base),
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error(`Timeout 12 detik ke ${base}`)), 12000)
+    ),
+  ]);
+}
+
+async function tryBases(fn, onlyBase = null) {
+  if (onlyBase) {
+    try {
+      const data = await tryOneBase(onlyBase, fn);
+      return { base: onlyBase, data };
+    } catch (e) {
+      e.triedBases = [onlyBase];
+      throw e;
+    }
+  }
   const tried = [];
   let lastError = null;
   for (const base of bases()) {
     tried.push(base);
     try {
-      const data = await Promise.race([
-        fn(client(base), base),
-        new Promise((_, reject) =>
-          setTimeout(() => reject(new Error(`Timeout 12 detik ke ${base}`)), 12000)
-        ),
-      ]);
+      const data = await tryOneBase(base, fn);
       return { base, data };
     } catch (e) {
       lastError = e;
@@ -96,10 +110,11 @@ async function search(q, page = 1) {
       const a = $(el).find('.film-name a, a.film-name, .film-detail .film-name a').first();
       const href = a.attr('href') || '';
       const title = (a.text() || '').trim();
-      // href: /attack-on-titan-173
-      const slug = href.replace(/^\//, '').split('?')[0];
+      // href bisa relatif (/attack-on-titan-173) atau absolut
+      // (https://hianime.fm/attack-on-titan-240) tergantung clone.
+      const slug = href.replace(/^https?:\/\/[^/]+\//, '').replace(/^\//, '').split('?')[0];
       const img = $(el).find('img').first().attr('data-src') || $(el).find('img').first().attr('src') || null;
-      if (slug && title) out.push({ slug, title, cover: img, url: `${base}/${slug}` });
+      if (slug && title) out.push({ slug, title, cover: img, url: `${base}/${slug}`, base });
     });
     return out;
   });
@@ -107,10 +122,10 @@ async function search(q, page = 1) {
   return data;
 }
 
-async function getEpisodes(animeSlugOrId) {
+async function getEpisodes(animeSlugOrId, baseOverride = null) {
   // animeSlugOrId: "attack-on-titan-173" atau "173" (angka di ujung slug).
   const id = String(animeSlugOrId).split('-').pop();
-  const key = `hianime:episodes:${id}`;
+  const key = `hianime:episodes:${baseOverride || 'any'}:${id}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const { data } = await tryBases(async (http) => {
@@ -128,13 +143,13 @@ async function getEpisodes(animeSlugOrId) {
     // Fallback: kalau list kosong, kembalikan html mentah untuk debug.
     if (!out.length) throw new Error('Daftar episode kosong — kemungkinan selector berubah atau diblokir Cloudflare.');
     return out;
-  });
+  }, baseOverride);
   cache.set(key, data, 10 * 60 * 1000);
   return data;
 }
 
-async function getServers(animeEpisodeId) {
-  const key = `hianime:servers:${animeEpisodeId}`;
+async function getServers(animeEpisodeId, baseOverride = null) {
+  const key = `hianime:servers:${baseOverride || 'any'}:${animeEpisodeId}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const { data } = await tryBases(async (http) => {
@@ -154,20 +169,20 @@ async function getServers(animeEpisodeId) {
     });
     if (!out.length) throw new Error('Daftar server kosong — kemungkinan selector berubah atau diblokir Cloudflare.');
     return out;
-  });
+  }, baseOverride);
   cache.set(key, data, 10 * 60 * 1000);
   return data;
 }
 
-async function getSources({ animeEpisodeId, server = 'hd-1', category = 'sub', serverId = null }) {
-  const key = `hianime:sources:${animeEpisodeId}:${server}:${category}`;
+async function getSources({ animeEpisodeId, server = 'hd-1', category = 'sub', serverId = null, base: baseOverride = null }) {
+  const key = `hianime:sources:${baseOverride || 'any'}:${animeEpisodeId}:${server}:${category}`;
   const hit = cache.get(key);
   if (hit) return hit;
 
   // Kalau serverId belum diketahui, ambil dulu dari getServers().
   let sid = serverId;
   if (!sid) {
-    const servers = await getServers(animeEpisodeId);
+    const servers = await getServers(animeEpisodeId, baseOverride);
     const match =
       servers.find((s) => s.server === server && s.category === category) ||
       servers.find((s) => s.category === category) ||
@@ -203,7 +218,7 @@ async function getSources({ animeEpisodeId, server = 'hd-1', category = 'sub', s
       outro: body.outro || null,
       headers: { Referer: `${base}/`, 'User-Agent': UA },
     };
-  });
+  }, baseOverride);
   // Cache lebih pendek — link .m3u8 cepat kedaluwarsa.
   cache.set(key, data, 5 * 60 * 1000);
   return data;

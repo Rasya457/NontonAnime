@@ -84,7 +84,7 @@ app.get('/api/resolve', async (req, res) => {
 app.get('/api/hianime/anime/by-anilist/:anilistId/episodes', async (req, res) => {
   try {
     const resolved = await mapping.resolve(req.params.anilistId);
-    const episodes = await hianime.getEpisodes(resolved.slug);
+    const episodes = await hianime.getEpisodes(resolved.slug, resolved.base || null);
     res.json({ ...resolved, episodes });
   } catch (e) {
     res.status(e.status || 502).json({
@@ -106,7 +106,8 @@ app.get('/api/hianime/search', async (req, res) => {
 
 app.get('/api/hianime/anime/:slug/episodes', async (req, res) => {
   try {
-    res.json(await hianime.getEpisodes(req.params.slug));
+    // ?base=… opsional — pin ke base tempat slug ditemukan (lihat hianime.js).
+    res.json(await hianime.getEpisodes(req.params.slug, req.query.base ? String(req.query.base) : null));
   } catch (e) { upstreamError(res, e); }
 });
 
@@ -114,7 +115,7 @@ app.get('/api/hianime/episode/servers', async (req, res) => {
   const animeEpisodeId = String(req.query.animeEpisodeId || '').trim();
   if (!animeEpisodeId) return res.status(400).json({ error: 'animeEpisodeId parameter is required' });
   try {
-    res.json(await hianime.getServers(animeEpisodeId));
+    res.json(await hianime.getServers(animeEpisodeId, req.query.base ? String(req.query.base) : null));
   } catch (e) { upstreamError(res, e); }
 });
 
@@ -127,6 +128,7 @@ app.get('/api/hianime/episode/sources', async (req, res) => {
       server: String(req.query.server || 'hd-1'),
       category: String(req.query.category || 'sub'),
       serverId: req.query.serverId ? String(req.query.serverId) : null,
+      base: req.query.base ? String(req.query.base) : null,
     }));
   } catch (e) { upstreamError(res, e); }
 });

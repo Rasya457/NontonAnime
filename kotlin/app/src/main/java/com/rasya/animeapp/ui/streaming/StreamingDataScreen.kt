@@ -39,6 +39,10 @@ import kotlinx.coroutines.launch
 data class StreamingUiState(
     val trending: List<Anime> = emptyList(),
     val selectedAnime: Anime? = null,
+    // Base HiAnime tempat slug anime ini ditemukan — ID episode/server
+    // itu per-base, jadi servers/sources harus pakai base yang sama
+    // (2026-12-04: id 240 = Primal S3 di hianimex, AoT di hianime.fm).
+    val providerBase: String? = null,
     val episodes: List<Episode> = emptyList(),
     val selectedEpisode: Episode? = null,
     val servers: List<ServerOption> = emptyList(),
@@ -67,11 +71,16 @@ data class StreamingUiState(
  *    ID, header Referer) tidak ditampilkan di UI.
  * 9. Pencocokan judul: SUDAH DIPERBAIKI 2026-12-04 di backend
  *    (src/mapping.js) + Kotlin (getEpisodesByAnilist). Alur baru:
- *    AniList ID -> /api/resolve -> slug HiAnime (override manual untuk
- *    16498, atau auto-match skor >= 0.6, kalau tidak lolos 404 +
- *    kandidat). firstOrNull dari judul sudah tidak dipakai di sini.
+ *    AniList ID -> /api/resolve -> slug HiAnime (override manual,
+ *    atau auto-match skor >= 0.6, kalau tidak lolos 404 + kandidat).
+ *    firstOrNull dari judul sudah tidak dipakai di sini.
  *    searchProvider() tetap ada di Repository untuk fallback manual,
  *    tapi bukan jalur utama lagi.
+ * 10. Base-pinning (2026-12-04): slug/episodeId itu per-base clone
+ *    HiAnime (HiAnime asli mati Maret 2026), jadi `providerBase` dari
+ *    /api/resolve disimpan di state dan dipakai getServers/getSources.
+ *    Override 16498 -> attack-on-titan-173 dihapus karena slug itu
+ *    dari HiAnime asli; auto-match menemukan slug clone yang hidup.
  */
 class StreamingViewModel(private val repository: AnimeRepository) : ViewModel() {
 
@@ -105,6 +114,7 @@ class StreamingViewModel(private val repository: AnimeRepository) : ViewModel() 
         _state.update {
             it.copy(
                 selectedAnime = anime,
+                providerBase = null,
                 episodes = emptyList(),
                 selectedEpisode = null,
                 servers = emptyList(),
@@ -117,11 +127,11 @@ class StreamingViewModel(private val repository: AnimeRepository) : ViewModel() 
         episodesJob = viewModelScope.launch {
             // Perbaikan bug #9: pakai AniList ID, bukan search judul +
             // firstOrNull. Backend memetakan ID -> slug (override manual
-            // untuk 16498, atau auto-match dengan skor >= 0.6). Kalau
+            // atau auto-match dengan skor >= 0.6). Kalau
             // backend 404, tampilkan error-nya — jangan tebak anime lain.
             repository.getEpisodesByAnilist(anime.id)
                 .onSuccess { out ->
-                    _state.update { it.copy(episodes = out.episodes, loading = false) }
+                    _state.update { it.copy(episodes = out.episodes, providerBase = out.base, loading = false) }
                 }
                 .onFailure(::fail)
         }
@@ -140,7 +150,7 @@ class StreamingViewModel(private val repository: AnimeRepository) : ViewModel() 
             )
         }
         sourceJob = viewModelScope.launch {
-            val servers = repository.getServers(ep.episodeId)
+            val servers = repository.getServers(ep.episodeId, base = _state.value.providerBase)
                 .getOrElse { return@launch fail(it) }
             // Pilih server dari daftar nyata, jangan hardcode "hd-1".
             val default = servers.firstOrNull { it.category == "sub" } ?: servers.firstOrNull()
@@ -161,7 +171,12 @@ class StreamingViewModel(private val repository: AnimeRepository) : ViewModel() 
     }
 
     private suspend fun loadSource(ep: Episode, server: ServerOption) {
-        repository.getSources(ep.episodeId, server = server.server, category = server.category)
+        repository.getSources(
+            ep.episodeId,
+            server = server.server,
+            category = server.category,
+            base = _state.value.providerBase,
+        )
             .onSuccess { s -> _state.update { it.copy(source = s, loading = false) } }
             .onFailure(::fail)
     }

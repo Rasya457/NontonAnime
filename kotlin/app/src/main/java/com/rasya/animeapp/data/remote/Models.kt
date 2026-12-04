@@ -10,6 +10,7 @@ data class HiAnimeSearchResult(
     val title: String = "",
     val cover: String? = null,
     val url: String? = null,
+    val base: String? = null,
 )
 
 data class SokujaDetail(

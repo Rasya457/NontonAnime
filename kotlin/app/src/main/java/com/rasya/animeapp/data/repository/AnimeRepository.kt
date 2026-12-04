@@ -56,18 +56,19 @@ class AnimeRepository(
     suspend fun getEpisodesByAnilist(anilistId: Int) =
         runCatching { api.getEpisodesByAnilist(anilistId) }
 
-    suspend fun getEpisodes(slug: String): Result<List<Episode>> =
-        runCatching { api.getEpisodes(slug) }
+    suspend fun getEpisodes(slug: String, base: String? = null): Result<List<Episode>> =
+        runCatching { api.getEpisodes(slug, base) }
 
-    suspend fun getServers(episodeId: String): Result<List<ServerOption>> =
-        runCatching { api.getServers(episodeId) }
+    suspend fun getServers(episodeId: String, base: String? = null): Result<List<ServerOption>> =
+        runCatching { api.getServers(episodeId, base) }
 
     suspend fun getSources(
         episodeId: String,
         server: String = "hd-1",
         category: String = "sub",
+        base: String? = null,
     ): Result<StreamSource> = runCatching {
-        api.getSources(episodeId, server, category)
+        api.getSources(episodeId, server, category, base = base)
     }
 
     /**
