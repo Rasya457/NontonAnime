@@ -81,7 +81,7 @@ async function search(q, page = 1) {
   const key = `hianime:search:${q}:${page}`;
   const hit = cache.get(key);
   if (hit) return hit;
-  const { base, data } = await tryBases(async (http) => {
+  const { base, data } = await tryBases(async (http, base) => {
     const res = await http.get('/search', { params: { keyword: q, page } });
     const $ = cheerio.load(res.data);
     const out = [];
@@ -171,7 +171,7 @@ async function getSources({ animeEpisodeId, server = 'hd-1', category = 'sub', s
     server = match.server || server;
   }
 
-  const { base, data } = await tryBases(async (http) => {
+  const { base, data } = await tryBases(async (http, base) => {
     const res = await http.get('/ajax/v2/episode/sources', {
       params: { id: sid, server, category },
     });
