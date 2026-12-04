@@ -43,6 +43,13 @@ const OVERRIDES = {
   // diverifikasi jangan lewat search lagi.
   16498: { slug: 'attack-on-titan-bgaoa-173', title: 'Attack on Titan', base: 'https://hianimex.com.in' },
   21: { slug: 'one-piece-114', title: 'One Piece', base: 'https://hianimex.com.in' },
+  // Diverifikasi langsung 2026-12-04 dari /api/resolve (auto-match skor 1)
+  // + /search hianimex.com.in: The Ramparts of Ice Season 2 (AniList
+  // 213805) -> the-ramparts-of-ice-season-2-d7c45-30, 9 episode terdaftar
+  // (ep 2-10; ep 1 tidak muncul di daftar ajax hianimex saat dicek).
+  // Override supaya resolve instan — auto-match dari Vercel sempat 17,5 dtk
+  // (cold start + search) dan bikin aplikasi timeout.
+  213805: { slug: 'the-ramparts-of-ice-season-2-d7c45-30', title: 'The Ramparts of Ice Season 2', base: 'https://hianimex.com.in' },
 };
 
 const MIN_SCORE = 0.6; // ambang auto-match; di bawah ini = tidak cocok

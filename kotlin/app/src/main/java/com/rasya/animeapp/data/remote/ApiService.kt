@@ -15,6 +15,7 @@ import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.GET
 import retrofit2.http.Path
 import retrofit2.http.Query
+import java.util.concurrent.TimeUnit
 
 /**
  * Kontrak backend — harus sama persis dengan backend/api/index.js.
@@ -81,7 +82,14 @@ interface ApiService {
             val logging = HttpLoggingInterceptor().apply {
                 level = HttpLoggingInterceptor.Level.BASIC
             }
+            // Timeout default OkHttp cuma 10 detik — resolve + episode dari
+            // Vercel bisa 17 detik lebih pas cold start (dicek 2026-12-04 di
+            // The Ramparts of Ice S2, AniList 213805), dan aplikasi langsung
+            // lempar "timeout" padahal backend masih kerja. Naikkan.
             val client = OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(60, TimeUnit.SECONDS)
+                .writeTimeout(30, TimeUnit.SECONDS)
                 .addInterceptor(logging)
                 .build()
             return Retrofit.Builder()
