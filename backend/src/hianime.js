@@ -1,0 +1,206 @@
+// HiAnime / AniWatch — scraper, BUKAN API resmi.
+// Pola ini mengikuti aniwatch-api v2 (ghoshRitesh12/aniwatch-api) dan
+// hianime-api (ryanwtf88/hianime-api) yang sudah publik:
+//   - search:  GET {base}/search?keyword=...&page=1  (parse HTML)
+//   - episodes: GET {base}/ajax/v2/episode/list/{animeId}
+//   - servers:  GET {base}/ajax/v2/episode/servers?episodeId={episodeId}
+//   - sources:  GET {base}/ajax/v2/episode/sources?id={serverId}&server={server}&category={sub|dub}
+//     -> JSON { link, sources, tracks, intro, outro, ... }
+//
+// JUJUR — bagian rapuh, jangan kaget:
+// 1. HiAnime sering diblokir Cloudflare dari IP datacenter / Vercel.
+//    Kode ini mencoba HIANIME_BASES berurutan; kalau semua gagal,
+//    kembalikan error yang jelas + saran fallback Sokuja, bukan data palsu.
+// 2. Field `link` di sources kadang berupa URL embed (VidCloud/MegaCloud)
+//    yang isinya masih terenkripsi / butuh extractor lanjutan. Kunci
+//    dekripsi HiAnime berubah berkali-kali (itu alasan aniwatch-api dan
+//    Consumet sering mati). Starter ini mengembalikan apa adanya:
+//    - kalau upstream sudah memberi `sources` (.m3u8) langsung, pakai itu.
+//    - kalau hanya ada `link` embed, kembalikan embedUrl + isEncrypted=true,
+//      dan app boleh jatuh ke WebView (lihat PlayerScreen.kt) atau Sokuja.
+//    Jangan pura-pura .m3u8 itu selalu ada.
+// 3. Domain berubah — ubah HIANIME_BASES di env, jangan di app.
+const axios = require('axios');
+const cheerio = require('cheerio');
+const cache = require('./cache');
+
+const UA =
+  process.env.UPSTREAM_USER_AGENT ||
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+function bases() {
+  const raw = process.env.HIANIME_BASES || 'https://hianime.to,https://hianimex.com.in';
+  return raw.split(',').map((s) => s.trim().replace(/\/$/, '')).filter(Boolean);
+}
+
+function client(base) {
+  return axios.create({
+    baseURL: base,
+    headers: {
+      'User-Agent': UA,
+      Accept: 'text/html,application/json',
+      Referer: `${base}/`,
+    },
+    timeout: 15000,
+    maxRedirects: 5,
+  });
+}
+
+// Coba tiap base sampai ada yang berhasil. Kembalikan { base, data } atau throw
+// error terakhir dengan daftar base yang sudah dicoba.
+// Hard timeout 12 detik per base (Promise.race): timeout axios saja tidak
+// cukup — DNS / koneksi yang menggantung di VM/datacenter tertentu bisa
+// membuat request diam lebih lama dari timeout axios.
+async function tryBases(fn) {
+  const tried = [];
+  let lastError = null;
+  for (const base of bases()) {
+    tried.push(base);
+    try {
+      const data = await Promise.race([
+        fn(client(base), base),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error(`Timeout 12 detik ke ${base}`)), 12000)
+        ),
+      ]);
+      return { base, data };
+    } catch (e) {
+      lastError = e;
+    }
+  }
+  const err = new Error(
+    `Semua base HiAnime gagal (${tried.join(', ')}). ` +
+      `Terakhir: ${lastError?.response?.status || ''} ${lastError?.message || lastError}`
+  );
+  err.triedBases = tried;
+  err.status = lastError?.response?.status;
+  throw err;
+}
+
+async function search(q, page = 1) {
+  const key = `hianime:search:${q}:${page}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const { base, data } = await tryBases(async (http) => {
+    const res = await http.get('/search', { params: { keyword: q, page } });
+    const $ = cheerio.load(res.data);
+    const out = [];
+    // Selector HiAnime saat ini (2026); kalau berubah, update di sini saja.
+    $('.flw-item').each((_, el) => {
+      const a = $(el).find('.film-name a, a.film-name, .film-detail .film-name a').first();
+      const href = a.attr('href') || '';
+      const title = (a.text() || '').trim();
+      // href: /attack-on-titan-173
+      const slug = href.replace(/^\//, '').split('?')[0];
+      const img = $(el).find('img').first().attr('data-src') || $(el).find('img').first().attr('src') || null;
+      if (slug && title) out.push({ slug, title, cover: img, url: `${base}/${slug}` });
+    });
+    return out;
+  });
+  cache.set(key, data, 10 * 60 * 1000);
+  return data;
+}
+
+async function getEpisodes(animeSlugOrId) {
+  // animeSlugOrId: "attack-on-titan-173" atau "173" (angka di ujung slug).
+  const id = String(animeSlugOrId).split('-').pop();
+  const key = `hianime:episodes:${id}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const { data } = await tryBases(async (http) => {
+    const res = await http.get(`/ajax/v2/episode/list/${id}`);
+    const html = res.data?.html || '';
+    const $ = cheerio.load(html);
+    const out = [];
+    $('.ep-item').each((_, el) => {
+      const a = $(el).find('a').first();
+      const episodeId = a.attr('data-id');
+      const num = Number(a.attr('data-number') || $(el).attr('data-number'));
+      const title = (a.attr('title') || a.text() || '').trim();
+      if (episodeId) out.push({ episode: num, episodeId, title });
+    });
+    // Fallback: kalau list kosong, kembalikan html mentah untuk debug.
+    if (!out.length) throw new Error('Daftar episode kosong — kemungkinan selector berubah atau diblokir Cloudflare.');
+    return out;
+  });
+  cache.set(key, data, 10 * 60 * 1000);
+  return data;
+}
+
+async function getServers(animeEpisodeId) {
+  const key = `hianime:servers:${animeEpisodeId}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const { data } = await tryBases(async (http) => {
+    const res = await http.get('/ajax/v2/episode/servers', {
+      params: { episodeId: animeEpisodeId },
+    });
+    const html = res.data?.html || '';
+    const $ = cheerio.load(html);
+    const out = [];
+    $('.server-item').each((_, el) => {
+      const a = $(el).find('a').first();
+      const serverId = a.attr('data-id');
+      const server = (a.attr('data-server-id') || a.attr('data-server') || '').trim();
+      const category = (a.attr('data-type') || '').trim().toLowerCase(); // sub / dub / raw
+      const label = (a.text() || '').trim();
+      if (serverId) out.push({ serverId, server: server || label, category: category || 'sub', label });
+    });
+    if (!out.length) throw new Error('Daftar server kosong — kemungkinan selector berubah atau diblokir Cloudflare.');
+    return out;
+  });
+  cache.set(key, data, 10 * 60 * 1000);
+  return data;
+}
+
+async function getSources({ animeEpisodeId, server = 'hd-1', category = 'sub', serverId = null }) {
+  const key = `hianime:sources:${animeEpisodeId}:${server}:${category}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+
+  // Kalau serverId belum diketahui, ambil dulu dari getServers().
+  let sid = serverId;
+  if (!sid) {
+    const servers = await getServers(animeEpisodeId);
+    const match =
+      servers.find((s) => s.server === server && s.category === category) ||
+      servers.find((s) => s.category === category) ||
+      servers[0];
+    if (!match) throw new Error('Server tidak ditemukan untuk episode ini.');
+    sid = match.serverId;
+    server = match.server || server;
+  }
+
+  const { base, data } = await tryBases(async (http) => {
+    const res = await http.get('/ajax/v2/episode/sources', {
+      params: { id: sid, server, category },
+    });
+    const body = res.data || {};
+    // Bentuk umum aniwatch-api v2:
+    // { link, sources: [{url, type, quality}], tracks: [{file, label, kind}], intro, outro }
+    const sources = (body.sources || []).map((s) => ({
+      url: s.url || s.file,
+      quality: s.quality || s.label || 'auto',
+      isM3U8: /\.m3u8/i.test(s.url || s.file || ''),
+    })).filter((s) => s.url);
+    const subtitles = (body.tracks || body.subtitles || [])
+      .filter((t) => t.kind === 'captions' || t.label)
+      .map((t) => ({ lang: t.label || t.lang, url: t.file || t.url, kind: t.kind || 'captions' }));
+    return {
+      base,
+      embedUrl: body.link || null,
+      // Kalau sources kosong tapi link ada, berarti masih terenkripsi / embed.
+      isEncrypted: sources.length === 0 && !!body.link,
+      sources,
+      subtitles,
+      intro: body.intro || null, // { start, end } dalam detik
+      outro: body.outro || null,
+      headers: { Referer: `${base}/`, 'User-Agent': UA },
+    };
+  });
+  // Cache lebih pendek — link .m3u8 cepat kedaluwarsa.
+  cache.set(key, data, 5 * 60 * 1000);
+  return data;
+}
+
+module.exports = { search, getEpisodes, getServers, getSources, bases };

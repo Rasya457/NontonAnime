@@ -1,0 +1,150 @@
+// Mapping AniList ID -> HiAnime slug — perbaikan bug #9 (2026-12-04).
+//
+// MASALAH LAMA:
+//   Kotlin memanggil searchProvider(judul) lalu ambil results.firstOrNull().
+//   Itu rawan salah anime: judul mirip ("Attack on Titan" vs
+//   "Attack on Titan Season 2", "One Piece" vs "One Piece Film Red"),
+//   judul Romaji vs English beda ("Shingeki no Kyojin" vs "Attack on Titan"),
+//   dan hasil search tidak terurut berdasarkan AniList ID sama sekali.
+//
+// PERBAIKAN — 3 lapis, urut dari yang paling bisa dipercaya:
+//   1. OVERRIDES (manual, kurasi): AniList ID -> slug yang SUDAH diverifikasi
+//      langsung. Tambah di sini kalau kamu sudah cek satu anime.
+//   2. AUTO-MATCH (otomatis): ambil semua varian judul dari AniList
+//      (english, romaji, native), search HiAnime dengan tiap varian,
+//      beri skor kecocokan judul, ambil yang terbaik HANYA kalau skornya
+//      lolos ambang. Kalau tidak ada yang lolos, kembalikan 404 + daftar
+//      kandidat — JANGAN tebak firstOrNull.
+//   3. CACHE: hasil mapping disimpan 24 jam, jadi tidak search ulang
+//      tiap buka detail anime yang sama.
+//
+// Endpoint baru (lihat api/index.js):
+//   GET /api/resolve?anilistId=16498
+//   GET /api/hianime/anime/by-anilist/16498/episodes
+const anilist = require('./anilist');
+const hianime = require('./hianime');
+const cache = require('./cache');
+
+// --- 1. Overrides manual ---
+// Hanya isi yang SUDAH diverifikasi langsung, jangan tebak.
+// 16498 = Attack on Titan, slug HiAnime "attack-on-titan-173",
+// diverifikasi 2026-12-04: hianimex.com.in/watch/attack-on-titan-bgaoa-173?ep=1259,
+// ep 1 "To You Two Thousand Years Later", 25:56.
+const OVERRIDES = {
+  16498: { slug: 'attack-on-titan-173', title: 'Attack on Titan' },
+};
+
+const MIN_SCORE = 0.6; // ambang auto-match; di bawah ini = tidak cocok
+
+function normalize(title) {
+  return String(title || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\u3040-\u30ff\u4e00-\u9fff ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function tokens(title) {
+  const stop = new Set(['the', 'a', 'an', 'season', 'part', 'cour', 'no', 'season']);
+  return normalize(title).split(' ').filter((w) => w && !stop.has(w));
+}
+
+// Skor 0..1: gabungan token overlap (Jaccard) + bonus judul persis.
+// Contoh: "attack on titan" vs "attack on titan" = 1.0.
+// "shingeki no kyojin" vs "attack on titan" = 0 (wajar — varian judul
+// yang berbeda tidak boleh dicocokkan, harus ada varian English yang cocok).
+function score(candidateTitle, anilistTitles) {
+  let best = 0;
+  for (const ref of anilistTitles) {
+    const a = new Set(tokens(candidateTitle));
+    const b = new Set(tokens(ref));
+    if (!a.size || !b.size) continue;
+    const inter = [...a].filter((w) => b.has(w)).length;
+    const union = new Set([...a, ...b]).size;
+    const jaccard = union ? inter / union : 0;
+    const exact = normalize(candidateTitle) === normalize(ref) ? 1 : 0;
+    best = Math.max(best, Math.max(jaccard, exact));
+  }
+  return best;
+}
+
+async function resolve(anilistId) {
+  const id = Number(anilistId);
+  if (!id) {
+    const e = new Error('anilistId harus angka');
+    e.status = 400;
+    throw e;
+  }
+  const key = `mapping:anilist:${id}`;
+  const cached = cache.get(key);
+  if (cached) return cached;
+
+  // Lapis 1 — override manual, tanpa panggil upstream sama sekali.
+  if (OVERRIDES[id]) {
+    const out = {
+      anilistId: id,
+      slug: OVERRIDES[id].slug,
+      title: OVERRIDES[id].title,
+      confidence: 1,
+      method: 'override',
+    };
+    cache.set(key, out, 24 * 60 * 60 * 1000);
+    return out;
+  }
+
+  // Lapis 2 — auto-match.
+  const anime = await anilist.getAnimeById(id);
+  if (!anime) {
+    const e = new Error(`Anime AniList ${id} tidak ditemukan`);
+    e.status = 404;
+    throw e;
+  }
+  const variants = [
+    anime.title?.english,
+    anime.title?.romaji,
+    anime.title?.native,
+  ].filter(Boolean);
+
+  const seen = new Map(); // slug -> candidate
+  for (const q of variants) {
+    try {
+      const results = await hianime.search(q);
+      for (const r of results || []) {
+        if (r.slug && !seen.has(r.slug)) seen.set(r.slug, r);
+      }
+    } catch (e) {
+      // Satu varian gagal (mis. Cloudflare) jangan gugurkan semuanya.
+    }
+  }
+  if (!seen.size) {
+    const e = new Error(`Tidak ada kandidat HiAnime untuk AniList ${id} (${variants.join(' / ')})`);
+    e.status = 502;
+    throw e;
+  }
+  const scored = [...seen.values()]
+    .map((c) => ({ ...c, confidence: score(c.title, variants) }))
+    .sort((a, b) => b.confidence - a.confidence);
+  const best = scored[0];
+  if (!best || best.confidence < MIN_SCORE) {
+    const e = new Error(
+      `Tidak ada kandidat HiAnime yang cukup cocok untuk AniList ${id}. ` +
+        `Terbaik: ${best ? `${best.title} (${best.slug}, skor ${best.confidence.toFixed(2)})` : 'tidak ada'}. ` +
+        `Tambahkan mapping manual di src/mapping.js OVERRIDES.`
+    );
+    e.status = 404;
+    e.candidates = scored.slice(0, 3);
+    throw e;
+  }
+  const out = {
+    anilistId: id,
+    slug: best.slug,
+    title: best.title,
+    confidence: Number(best.confidence.toFixed(2)),
+    method: 'auto-match',
+    anilistTitles: variants,
+  };
+  cache.set(key, out, 24 * 60 * 60 * 1000);
+  return out;
+}
+
+module.exports = { resolve, OVERRIDES, normalize, score, MIN_SCORE };
