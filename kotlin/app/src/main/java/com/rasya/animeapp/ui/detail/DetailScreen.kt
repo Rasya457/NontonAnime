@@ -37,6 +37,7 @@ fun DetailScreen(
     hianimeSlug: String?,
     repository: AnimeRepository,
     onPlay: (episodeId: String, episodeTitle: String) -> Unit,
+    onPlaySokuja: (webviewUrl: String, episodeTitle: String) -> Unit,
     onBack: () -> Unit,
 ) {
     var anime by remember { mutableStateOf<Anime?>(null) }
@@ -82,10 +83,15 @@ fun DetailScreen(
                 Text("Episode (${episodes.size})")
                 LazyColumn {
                     items(episodes) { ep ->
+                        // Episode pengisi dari Sokuja (source == "sokuja"):
+                        // tidak ada di HiAnime, jadi jangan lempar episodeId
+                        // "sokuja:N" ke Player HiAnime — buka WebView Sokuja.
+                        val isSokuja = ep.source == "sokuja" && ep.webviewUrl != null
                         Text(
-                            text = "Episode ${ep.episode} — ${ep.title ?: ""}",
+                            text = "Episode ${ep.episode} — ${ep.title ?: ""}" + if (isSokuja) " • Sokuja (sub Indo)" else "",
                             modifier = Modifier.fillMaxWidth().clickable {
-                                onPlay(ep.episodeId, "Episode ${ep.episode}")
+                                if (isSokuja) onPlaySokuja(ep.webviewUrl!!, "Episode ${ep.episode}")
+                                else onPlay(ep.episodeId, "Episode ${ep.episode}")
                             }.padding(vertical = 8.dp),
                         )
                     }

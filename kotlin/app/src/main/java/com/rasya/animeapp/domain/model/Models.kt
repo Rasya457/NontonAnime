@@ -37,6 +37,12 @@ data class Episode(
     val episode: Int = 0,
     @SerializedName("episodeId") val episodeId: String = "",
     val title: String? = null,
+    // Sumber episode: "hianime" (default) atau "sokuja". Episode Sokuja
+    // adalah pengisi episode yang hilang dari HiAnime (lihat backend
+    // mapping.js fillMissingEpisodes) — diputar lewat WebView Sokuja,
+    // bukan ExoPlayer; webviewUrl adalah URL halaman episode Sokuja.
+    val source: String? = null,
+    val webviewUrl: String? = null,
 )
 
 data class ServerOption(

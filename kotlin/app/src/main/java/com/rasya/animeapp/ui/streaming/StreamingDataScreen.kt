@@ -149,6 +149,23 @@ class StreamingViewModel(private val repository: AnimeRepository) : ViewModel() 
                 error = null,
             )
         }
+        // Episode pengisi dari Sokuja (tidak ada di HiAnime): jangan panggil
+        // getServers/getSources dengan episodeId "sokuja:N" — tidak ada
+        // server HiAnime untuk itu. Langsung siapkan source WebView Sokuja;
+        // tombol Putar di UI akan membuka rute player-sokuja (MainActivity).
+        if (ep.source == "sokuja" && ep.webviewUrl != null) {
+            _state.update {
+                it.copy(
+                    source = StreamSource(
+                        embedUrl = ep.webviewUrl,
+                        isEncrypted = false,
+                        serverUsed = "Sokuja (sub Indo)",
+                    ),
+                    loading = false,
+                )
+            }
+            return
+        }
         sourceJob = viewModelScope.launch {
             // 1 server di UI, failover diam-diam: coba server sub HD-1,
             // HD-2, HD-3 lalu dub, sampai ada yang mengembalikan stream

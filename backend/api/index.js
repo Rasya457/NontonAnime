@@ -85,7 +85,9 @@ app.get('/api/hianime/anime/by-anilist/:anilistId/episodes', async (req, res) =>
   try {
     const resolved = await mapping.resolve(req.params.anilistId);
     const episodes = await hianime.getEpisodes(resolved.slug, resolved.base || null);
-    res.json({ ...resolved, episodes });
+    // Isi episode yang hilang dari HiAnime lewat Sokuja (kalau ada
+    // override kurasi untuk slug ini) — lihat mapping.js.
+    res.json({ ...resolved, episodes: mapping.fillMissingEpisodes(resolved.slug, episodes) });
   } catch (e) {
     res.status(e.status || 502).json({
       error: e.message || 'Upstream gagal',
@@ -107,7 +109,9 @@ app.get('/api/hianime/search', async (req, res) => {
 app.get('/api/hianime/anime/:slug/episodes', async (req, res) => {
   try {
     // ?base=… opsional — pin ke base tempat slug ditemukan (lihat hianime.js).
-    res.json(await hianime.getEpisodes(req.params.slug, req.query.base ? String(req.query.base) : null));
+    // Sama seperti rute by-anilist: isi episode yang hilang dari Sokuja.
+    const episodes = await hianime.getEpisodes(req.params.slug, req.query.base ? String(req.query.base) : null);
+    res.json(mapping.fillMissingEpisodes(req.params.slug, episodes));
   } catch (e) { upstreamError(res, e); }
 });
 

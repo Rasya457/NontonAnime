@@ -167,4 +167,46 @@ async function resolve(anilistId) {
   return out;
 }
 
-module.exports = { resolve, OVERRIDES, normalize, score, MIN_SCORE };
+// SOKUJA_OVERRIDES — pengisi episode yang HILANG dari HiAnime.
+// Kunci: slug HiAnime (bukan AniList ID), supaya bisa dipakai di dua rute
+// episode (by-anilist dan slug polos). Nilai: slug + base Sokuja yang
+// SUDAH diverifikasi langsung (bukan tebakan URL).
+//
+// Kasus pertama (2026-12-04): The Ramparts of Ice Season 2 — daftar
+// episode HiAnime (hianimex) cuma ep 2-10, padahal metadata mereka
+// sendiri bilang 10 episode; ep 1 tidak ada di daftar mereka. Sokuja
+// punya lengkap ep 1-10 sub Indo (dicek dari halaman anime Sokuja).
+// Episode yang hilang diisi dari Sokuja dengan source:'sokuja' +
+// webviewUrl — aplikasi membukanya di WebView Sokuja, bukan ExoPlayer.
+// Hanya nomor 1..max(HiAnime) yang diisi, supaya tidak mengarang
+// episode yang belum tayang (AniList bilang 13 total, baru 10 tayang).
+const SOKUJA_OVERRIDES = {
+  'the-ramparts-of-ice-season-2-d7c45-30': { slug: 'koori-no-jouheki-season-2', base: 'https://sokuja.net' },
+};
+
+function fillMissingEpisodes(hianimeSlug, episodes) {
+  const fb = SOKUJA_OVERRIDES[hianimeSlug];
+  if (!fb || !Array.isArray(episodes) || !episodes.length) return episodes;
+  const nums = new Set(episodes.map((e) => e.episode));
+  const max = Math.max(...episodes.map((e) => e.episode));
+  if (!Number.isFinite(max) || max < 1) return episodes;
+  // Judul episode Sokuja mengikuti pola judul yang sudah ada, mis.
+  // "The Ramparts of Ice Season 2 Episode 2" -> prefix
+  // "The Ramparts of Ice Season 2".
+  const sibling = episodes.find((e) => typeof e.title === 'string' && / Episode \d+/.test(e.title));
+  const prefix = sibling ? sibling.title.replace(/ Episode \d+.*$/, '') : null;
+  const out = [...episodes];
+  for (let n = 1; n <= max; n++) {
+    if (nums.has(n)) continue;
+    out.push({
+      episode: n,
+      episodeId: `sokuja:${n}`,
+      title: prefix ? `${prefix} Episode ${n}` : `Episode ${n}`,
+      source: 'sokuja',
+      webviewUrl: `${fb.base}/${fb.slug}-episode-${n}-subtitle-indonesia/`,
+    });
+  }
+  return out.sort((a, b) => a.episode - b.episode);
+}
+
+module.exports = { resolve, OVERRIDES, SOKUJA_OVERRIDES, fillMissingEpisodes, normalize, score, MIN_SCORE };

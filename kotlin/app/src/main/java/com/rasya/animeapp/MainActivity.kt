@@ -1,5 +1,6 @@
 package com.rasya.animeapp
 
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -14,6 +15,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rasya.animeapp.ui.detail.DetailScreen
 import com.rasya.animeapp.ui.home.HomeScreen
 import com.rasya.animeapp.ui.player.PlayerScreen
+import com.rasya.animeapp.ui.player.SokujaPlayerScreen
 import com.rasya.animeapp.ui.search.SearchScreen
 import com.rasya.animeapp.ui.streaming.StreamingDataScreen
 import com.rasya.animeapp.ui.streaming.StreamingViewModelFactory
@@ -51,6 +53,9 @@ class MainActivity : ComponentActivity() {
                                 onPlay = { episodeId, title ->
                                     nav.navigate("player/$episodeId?title=$title")
                                 },
+                                onPlaySokuja = { url, title ->
+                                    nav.navigate("player-sokuja/${Uri.encode(url)}?title=${Uri.encode(title)}")
+                                },
                                 onBack = { nav.popBackStack() },
                             )
                         }
@@ -65,6 +70,19 @@ class MainActivity : ComponentActivity() {
                                 onBack = { nav.popBackStack() },
                             )
                         }
+                        // Episode pengisi dari Sokuja (tidak ada di HiAnime):
+                        // WebView langsung ke halaman episode Sokuja, tanpa
+                        // lewat Player HiAnime. URL di-encode supaya slash
+                        // di dalamnya tidak memecah rute navigasi.
+                        composable("player-sokuja/{url}?title={title}") { backStack ->
+                            val url = backStack.arguments?.getString("url")?.let { Uri.decode(it) } ?: ""
+                            val title = backStack.arguments?.getString("title")?.let { Uri.decode(it) } ?: ""
+                            SokujaPlayerScreen(
+                                url = url,
+                                episodeTitle = title,
+                                onBack = { nav.popBackStack() },
+                            )
+                        }
                         // Layar streaming (ViewModel + factory, bukan network di composable).
                         composable("streaming") {
                             val vm: com.rasya.animeapp.ui.streaming.StreamingViewModel = viewModel(
@@ -73,7 +91,11 @@ class MainActivity : ComponentActivity() {
                             StreamingDataScreen(
                                 viewModel = vm,
                                 onPlay = { _, episode ->
-                                    nav.navigate("player/${episode.episodeId}?title=${episode.title ?: ""}")
+                                    if (episode.source == "sokuja" && episode.webviewUrl != null) {
+                                        nav.navigate("player-sokuja/${Uri.encode(episode.webviewUrl)}?title=${Uri.encode(episode.title ?: "")}")
+                                    } else {
+                                        nav.navigate("player/${episode.episodeId}?title=${episode.title ?: ""}")
+                                    }
                                 },
                             )
                         }

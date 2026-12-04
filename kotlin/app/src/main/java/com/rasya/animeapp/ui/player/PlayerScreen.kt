@@ -151,7 +151,11 @@ fun PlayerScreen(
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun WebViewEmbed(url: String, headers: Map<String, String> = emptyMap()) {
+private fun WebViewEmbed(
+    url: String,
+    headers: Map<String, String> = emptyMap(),
+    modifier: Modifier = Modifier.fillMaxWidth().height(240.dp),
+) {
     AndroidView(factory = { ctx ->
         WebView(ctx).apply {
             settings.javaScriptEnabled = true
@@ -170,5 +174,27 @@ private fun WebViewEmbed(url: String, headers: Map<String, String> = emptyMap())
             }
             if (extraHeaders.isEmpty()) loadUrl(url) else loadUrl(url, extraHeaders)
         }
-    }, modifier = Modifier.fillMaxWidth().height(240.dp))
+    }, modifier = modifier)
+}
+
+/**
+ * Episode pengisi dari Sokuja — episode yang tidak ada di HiAnime
+ * (mis. The Ramparts of Ice S2 ep 1, 2026-12-04). Halaman episode
+ * Sokuja dibuka langsung di WebView: sub Indo fansub asli, player
+ * di-render JS di halaman itu. Tidak lewat backend (rute /api/sokuja
+ * dari Vercel kena 403 Cloudflare) dan tidak lewat Player HiAnime.
+ */
+@Composable
+fun SokujaPlayerScreen(
+    url: String,
+    episodeTitle: String,
+    onBack: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+        Button(onClick = onBack) { Text("Kembali") }
+        Text(episodeTitle)
+        Text("Sokuja — sub Indo fansub (WebView).")
+        Spacer(Modifier.height(8.dp))
+        WebViewEmbed(url = url, modifier = Modifier.fillMaxWidth().weight(1f))
+    }
 }
