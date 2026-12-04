@@ -31,10 +31,11 @@ const UA =
 function bases() {
   // hianime.to = domain asli, MATI sejak shutdown Maret 2026 (tes 1 Des 2026:
   // no response). Yang hidup sekarang clone: hianimex.com.in (terverifikasi
-  // 2026-12-04: /search balikin 200 + .flw-item), hianime.fm (redirect dari
-  // hianime.at, /search 200 + .flw-item), hianimes.se. Urutan = yang
-  // terverifikasi hidup dulu; hianime.to disimpan terakhir, siapa tahu hidup lagi.
-  const raw = process.env.HIANIME_BASES || 'https://hianimex.com.in,https://hianime.fm,https://hianimes.se,https://hianime.to';
+  // 2026-12-04: /search + /ajax/v2/episode/* jalan). hianime.fm DICABUT
+  // 2026-12-04: search-nya jalan tapi /ajax/v2/* 404 — codebase-nya beda
+  // (AJAX di /api/theme/ajax), jadi episode/server/sources tidak bisa.
+  // hianimes.se disimpan sebagai cadangan (Next.js, parser belum diverifikasi).
+  const raw = process.env.HIANIME_BASES || 'https://hianimex.com.in,https://hianimes.se,https://hianime.to';
   return raw.split(',').map((s) => s.trim().replace(/\/$/, '')).filter(Boolean);
 }
 
@@ -133,11 +134,16 @@ async function getEpisodes(animeSlugOrId, baseOverride = null) {
     const html = res.data?.html || '';
     const $ = cheerio.load(html);
     const out = [];
+    // .ep-item ITU SENDIRI <a>-nya (class "ssl-item ep-item",
+    // data-number + data-id di elemen itu) — bukan parent berisi <a>.
+    // Dicek 2026-12-04 di hianimex: find('a') di dalamnya kosong,
+    // makanya daftar episode selalu kosong sebelum fix ini.
     $('.ep-item').each((_, el) => {
-      const a = $(el).find('a').first();
-      const episodeId = a.attr('data-id');
-      const num = Number(a.attr('data-number') || $(el).attr('data-number'));
-      const title = (a.attr('title') || a.text() || '').trim();
+      const $el = $(el);
+      const a = $el.is('a') ? $el : $el.find('a').first();
+      const episodeId = $el.attr('data-id') || a.attr('data-id');
+      const num = Number($el.attr('data-number') || a.attr('data-number') || $el.attr('data-number'));
+      const title = ($el.attr('title') || a.attr('title') || $el.text() || '').trim();
       if (episodeId) out.push({ episode: num, episodeId, title });
     });
     // Fallback: kalau list kosong, kembalikan html mentah untuk debug.
@@ -159,12 +165,16 @@ async function getServers(animeEpisodeId, baseOverride = null) {
     const html = res.data?.html || '';
     const $ = cheerio.load(html);
     const out = [];
+    // Sama seperti episode: data-id / data-type / data-server-id ada di
+    // elemen .server-item itu sendiri (div.item.server-item), <a> di
+    // dalamnya cuma label "HD-1". Dicek 2026-12-04 di hianimex.
     $('.server-item').each((_, el) => {
-      const a = $(el).find('a').first();
-      const serverId = a.attr('data-id');
-      const server = (a.attr('data-server-id') || a.attr('data-server') || '').trim();
-      const category = (a.attr('data-type') || '').trim().toLowerCase(); // sub / dub / raw
-      const label = (a.text() || '').trim();
+      const $el = $(el);
+      const a = $el.find('a').first();
+      const serverId = $el.attr('data-id') || a.attr('data-id');
+      const server = ($el.attr('data-server-id') || $el.attr('data-server') || a.attr('data-server-id') || '').trim();
+      const category = ($el.attr('data-type') || a.attr('data-type') || '').trim().toLowerCase(); // sub / dub / raw
+      const label = (a.text() || $el.text() || '').trim();
       if (serverId) out.push({ serverId, server: server || label, category: category || 'sub', label });
     });
     if (!out.length) throw new Error('Daftar server kosong — kemungkinan selector berubah atau diblokir Cloudflare.');
