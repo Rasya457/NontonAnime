@@ -48,6 +48,9 @@ data class ServerOption(
 
 data class StreamSource(
     val base: String? = null,
+    // Server yang akhirnya dipakai, mis. "hd-1 (sub)" — diisi use case /
+    // ViewModel setelah failover, supaya UI cukup menampilkan 1 server.
+    val serverUsed: String? = null,
     @SerializedName("embedUrl") val embedUrl: String? = null,
     @SerializedName("isEncrypted") val isEncrypted: Boolean = false,
     val sources: List<VideoSource> = emptyList(),

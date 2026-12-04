@@ -150,16 +150,44 @@ class StreamingViewModel(private val repository: AnimeRepository) : ViewModel() 
             )
         }
         sourceJob = viewModelScope.launch {
-            val servers = repository.getServers(ep.episodeId, base = _state.value.providerBase)
+            // 1 server di UI, failover diam-diam: coba server sub HD-1,
+            // HD-2, HD-3 lalu dub, sampai ada yang mengembalikan stream
+            // (.m3u8 atau embedUrl). State hanya menyimpan server yang
+            // akhirnya dipakai — video tidak hilang kalau HD-1 mati.
+            val base = _state.value.providerBase
+            val servers = repository.getServers(ep.episodeId, base = base)
                 .getOrElse { return@launch fail(it) }
-            // Pilih server dari daftar nyata, jangan hardcode "hd-1".
-            val default = servers.firstOrNull { it.category == "sub" } ?: servers.firstOrNull()
-            _state.update { it.copy(servers = servers, selectedServer = default) }
-            if (default == null) {
-                _state.update { it.copy(loading = false, error = "Tidak ada server untuk episode ini") }
-                return@launch
+            val ordered = servers.sortedWith(
+                compareBy(
+                    { if (it.category == "sub") 0 else 1 },
+                    { it.label.filter(Char::isDigit).toIntOrNull() ?: 99 },
+                ),
+            )
+            var lastError: Throwable? = null
+            for (server in ordered) {
+                val result = repository.getSources(
+                    ep.episodeId,
+                    server = server.server,
+                    category = server.category,
+                    base = base,
+                )
+                if (result.isSuccess) {
+                    val s = result.getOrThrow()
+                    if (s.bestUrl != null || s.embedUrl != null) {
+                        _state.update {
+                            it.copy(
+                                servers = listOf(server),
+                                selectedServer = server,
+                                source = s.copy(serverUsed = "${server.label} (${server.category})", base = s.base ?: base),
+                                loading = false,
+                            )
+                        }
+                        return@launch
+                    }
+                }
+                lastError = result.exceptionOrNull()
             }
-            loadSource(ep, default)
+            fail(lastError ?: IllegalStateException("Stream tidak ditemukan di semua server"))
         }
     }
 
@@ -251,17 +279,9 @@ fun StreamingDataScreen(
         state.selectedEpisode?.let { ep ->
             item {
                 Spacer(Modifier.height(16.dp))
-                Text("Server untuk Episode ${ep.episode}:")
-            }
-            items(state.servers, key = { "${it.server}-${it.category}" }) { s ->
-                val active = s == state.selectedServer
-                Text(
-                    text = (if (active) "● " else "○ ") + "${s.server} (${s.category})",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { viewModel.selectServer(s) }
-                        .padding(vertical = 6.dp),
-                )
+                // 1 server saja di UI: yang akhirnya dipakai (failover ke
+                // HD-2/HD-3/dub jalan diam-diam di ViewModel kalau HD-1 mati).
+                Text("Server: ${state.selectedServer?.let { "${it.label} (${it.category})" } ?: "-"} — otomatis pindah kalau mati")
             }
             state.source?.let { s ->
                 item {

@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.ui.PlayerView
 import com.rasya.animeapp.data.repository.AnimeRepository
-import com.rasya.animeapp.domain.model.ServerOption
 import com.rasya.animeapp.domain.model.StreamSource
 import com.rasya.animeapp.domain.usecase.GetStreamUseCase
 import com.rasya.animeapp.player.PlayerManager
@@ -54,7 +53,6 @@ fun PlayerScreen(
     onBack: () -> Unit,
 ) {
     var source by remember { mutableStateOf<StreamSource?>(null) }
-    var servers by remember { mutableStateOf<List<ServerOption>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var subtitleLang by remember { mutableStateOf("id") } // id = auto-translate, en = asli
@@ -63,7 +61,8 @@ fun PlayerScreen(
     val useCase = remember { GetStreamUseCase(repository) }
 
     LaunchedEffect(episodeId) {
-        repository.getServers(episodeId).onSuccess { servers = it }
+        // 1 server di UI: GetStreamUseCase mencoba HD-1 sub -> HD-2 sub ->
+        // HD-3 sub -> HD-1 dub diam-diam; yang dipakai ada di source.serverUsed.
         useCase(episodeId)
             .onSuccess { s ->
                 source = s
@@ -137,7 +136,7 @@ fun PlayerScreen(
                     Button(onClick = { subtitleLang = "id" }) { Text("Sub Indo (auto)") }
                     Button(onClick = { subtitleLang = "en" }) { Text("Sub English") }
                 }
-                Text("Server: ${servers.joinToString { "${it.server} (${it.category})" }}")
+                Text("Server: ${source?.serverUsed ?: "-"} — otomatis pindah kalau mati")
                 Text("Kualitas: ${source?.sources?.joinToString { it.quality } ?: "-"}")
             }
             source?.embedUrl != null -> {
