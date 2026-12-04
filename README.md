@@ -93,6 +93,19 @@ Vercel Hobby gratis: 100 GB transfer/bulan, 1 juta invocation — **aman buat 10
 
 Detail langkah Kotlin ada di `kotlin/README-KOTLIN.md`.
 
+## Hasil tes LIVE dari Vercel (2026-12-04, https://nontonanime-eta.vercel.app/)
+
+Backend sudah deploy dan rantai penuh terverifikasi dari URL Vercel — bukan cuma dari VM:
+
+- `GET /api/health`: 200, `hianimeBases` = hianimex.com.in, hianimes.se, hianime.to.
+- `GET /api/anilist/search?q=attack on titan`: 200 — AniList **tidak** diblokir dari IP Vercel.
+- `GET /api/hianime/anime/by-anilist/16498/episodes`: 200 — Attack on Titan, **25 episode**, ep 1 id `1259` "To You Two Thousand Years Later".
+- `GET /api/hianime/anime/by-anilist/21/episodes`: 200 — One Piece, **1180 episode**, ep 264 id `1559` "Landing Operations Start! Charge in, Straw Hats!".
+- `GET /api/hianime/episode/servers?animeEpisodeId=1259`: 200 — HD-1/2/3, sub + dub.
+- `GET /api/hianime/episode/sources?...`: 200 — tapi `isEncrypted: true`, `embedUrl` megaplay.buzz, **tanpa .m3u8 langsung**. Player pakai fallback WebView (sudah ada di PlayerScreen), atau Sokuja untuk sub Indo asli.
+
+Bug yang diperbaiki setelah deploy (lihat git log): TDZ `base` di hianime.js; HiAnime asli mati Maret 2026 jadi base diganti clone; base-pinning (ID per-base clone); parser episode/server (data-id di elemen itu sendiri); search kosong dilempar sebagai error; override mapping terverifikasi 16498 + 21. Catatan: `/api/hianime/search` dari Vercel kadang kena halaman verifikasi Cloudflare (intermiten) — anime yang sudah di-override tidak kena masalah ini.
+
 ## Hasil tes (dilakukan di VM ini, 2026-12-04 — baca bagian ini)
 
 > Lihat juga log lengkap di bawah. Intinya: kode backend lolos `node --check` semua file, server lokal jalan, `/api/health` OK. AniList dari VM ini **diblokir Cloudflare** (sudah diketahui sejak 2026-11-21), jadi `/api/anilist/search` dari VM ini mengembalikan 502 dengan pesan asli — itu bukan bug starter, itu blokir IP datacenter. Dari laptop / Vercel biasanya lolos. HiAnime juga belum terverifikasi live dari VM ini karena Cloudflare yang sama; kode `hianime.js` mencoba base berurutan dan mengembalikan error yang jelas + fallback Sokuja, bukan data palsu.
