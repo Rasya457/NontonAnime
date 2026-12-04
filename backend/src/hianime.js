@@ -29,7 +29,12 @@ const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 function bases() {
-  const raw = process.env.HIANIME_BASES || 'https://hianime.to,https://hianimex.com.in';
+  // hianime.to = domain asli, MATI sejak shutdown Maret 2026 (tes 1 Des 2026:
+  // no response). Yang hidup sekarang clone: hianimex.com.in (terverifikasi
+  // 2026-12-04: /search balikin 200 + .flw-item), hianime.fm (redirect dari
+  // hianime.at, /search 200 + .flw-item), hianimes.se. Urutan = yang
+  // terverifikasi hidup dulu; hianime.to disimpan terakhir, siapa tahu hidup lagi.
+  const raw = process.env.HIANIME_BASES || 'https://hianimex.com.in,https://hianime.fm,https://hianimes.se,https://hianime.to';
   return raw.split(',').map((s) => s.trim().replace(/\/$/, '')).filter(Boolean);
 }
 
@@ -38,11 +43,12 @@ function client(base) {
     baseURL: base,
     headers: {
       'User-Agent': UA,
-      Accept: 'text/html,application/json',
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Accept-Language': 'en-US,en;q=0.9',
       Referer: `${base}/`,
     },
     timeout: 15000,
-    maxRedirects: 5,
+    maxRedirects: 10,
   });
 }
 
