@@ -142,7 +142,7 @@ fun PlayerScreen(
             source?.embedUrl != null -> {
                 // Mode WebView — sumber terenkripsi, tidak ada .m3u8.
                 Text("Sumber ini terenkripsi, diputar lewat WebView (embed).")
-                WebViewEmbed(source!!.embedUrl!!)
+                WebViewEmbed(source!!.embedUrl!!, source.headers)
             }
             else -> Text("Tidak ada stream yang bisa diputar untuk episode ini.")
         }
@@ -151,13 +151,24 @@ fun PlayerScreen(
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun WebViewEmbed(url: String) {
+private fun WebViewEmbed(url: String, headers: Map<String, String> = emptyMap()) {
     AndroidView(factory = { ctx ->
         WebView(ctx).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            // PENTING (bug 2026-12-04, The Ramparts of Ice S2 ep 2): MegaPlay
+            // mengecek Referer — tanpa Referer hianimex, embed-nya malah
+            // menampilkan "We're Sorry! We can't find the file..." padahal
+            // file-nya ada (dicek live: tanpa Referer -> halaman Error,
+            // dengan Referer https://hianimex.com.in/ -> "File 180358").
+            // loadUrl(url) polos TIDAK mengirim header apa pun, jadi kirim
+            // Referer (+ User-Agent backend) secara eksplisit di sini.
+            headers["User-Agent"]?.let { settings.userAgentString = it }
             webViewClient = WebViewClient()
-            loadUrl(url)
+            val extraHeaders = buildMap {
+                headers["Referer"]?.let { put("Referer", it) }
+            }
+            if (extraHeaders.isEmpty()) loadUrl(url) else loadUrl(url, extraHeaders)
         }
     }, modifier = Modifier.fillMaxWidth().height(240.dp))
 }
