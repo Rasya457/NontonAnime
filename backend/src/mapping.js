@@ -33,7 +33,16 @@ const cache = require('./cache');
 // dari HiAnime asli yang sudah mati Maret 2026; auto-match sekarang
 // menemukan slug clone yang hidup (mis. attack-on-titan-240 di hianime.fm).
 const OVERRIDES = {
-  // Contoh: 16498: { slug: 'attack-on-titan-240', title: 'Attack on Titan', base: 'https://hianime.fm' },
+  // Diverifikasi langsung 2026-12-04 dari /search hianimex.com.in:
+  // Attack on Titan -> attack-on-titan-bgaoa-173 (ep 1 id 1259,
+  // "To You Two Thousand Years Later", 25 episode).
+  // One Piece -> one-piece-114.
+  // Alasan ada override: /search HiAnime sering kena halaman verifikasi
+  // Cloudflare dari IP Vercel (intermiten), sementara endpoint /ajax/v2/*
+  // (episode/server/sources) jalan stabil — jadi anime yang sudah
+  // diverifikasi jangan lewat search lagi.
+  16498: { slug: 'attack-on-titan-bgaoa-173', title: 'Attack on Titan', base: 'https://hianimex.com.in' },
+  21: { slug: 'one-piece-114', title: 'One Piece', base: 'https://hianimex.com.in' },
 };
 
 const MIN_SCORE = 0.6; // ambang auto-match; di bawah ini = tidak cocok
