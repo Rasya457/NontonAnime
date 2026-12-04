@@ -104,6 +104,13 @@ async function search(q, page = 1) {
   if (hit) return hit;
   const { base, data } = await tryBases(async (http, base) => {
     const res = await http.get('/search', { params: { keyword: q, page } });
+    const html = typeof res.data === 'string' ? res.data : '';
+    // Cloudflare kadang membalas halaman verifikasi (200, tanpa hasil)
+    // ke IP datacenter/Vercel — jangan terima sebagai "0 hasil", karena
+    // hasil kosong itu lalu di-cache dan meracuni resolve berikutnya.
+    if (/just a moment|cf-turnstile|attention required|verifying you are human/i.test(html)) {
+      throw new Error('Diblokir halaman verifikasi Cloudflare (coba base lain / ulangi nanti).');
+    }
     const $ = cheerio.load(res.data);
     const out = [];
     // Selector HiAnime saat ini (2026); kalau berubah, update di sini saja.
@@ -117,6 +124,10 @@ async function search(q, page = 1) {
       const img = $(el).find('img').first().attr('data-src') || $(el).find('img').first().attr('src') || null;
       if (slug && title) out.push({ slug, title, cover: img, url: `${base}/${slug}`, base });
     });
+    // Hasil kosong = hampir pasti diblokir / halaman salah, bukan
+    // "anime tidak ada" — lempar supaya tryBases pindah ke base lain
+    // dan hasil kosong tidak masuk cache.
+    if (!out.length) throw new Error('Hasil search kosong — kemungkinan diblokir Cloudflare atau selector berubah.');
     return out;
   });
   cache.set(key, data, 10 * 60 * 1000);
